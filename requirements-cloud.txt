@@ -1,0 +1,6 @@
+nuscenes-devkit
+transformers>=4.40
+accelerate
+pyyaml
+huggingface_hub
+hf_transfer

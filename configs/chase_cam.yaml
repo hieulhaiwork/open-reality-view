@@ -1,0 +1,22 @@
+camera:
+  width: 1024
+  height: 576
+  fov_x_deg: 75.0        # Góc rộng vừa đủ thấy 3 làn đường & tòa nhà hai bên
+
+chase_offset:
+  anchor_forward: 1.5    # Tâm xoay gần giữa thân xe (trục sau tiến lên 1.5m)
+  back_dist: 6.5         # Lùi sau tâm xoay (m)
+  up_dist: 3.8           # Độ cao so với mặt đất (m)
+  look_ahead: 4.5        # Điểm nhìn phía trước trục sau (m)
+  target_z: 0.9          # Độ cao điểm nhìn (m)
+
+trajectories:
+  follow:
+    yaw_deg: 0.0
+  orbit:
+    max_yaw_deg: 35.0    # Xoay trái/phải mượt +/- 35 độ
+    cycles: 1.0          # Số chu kỳ xoay hết chiều dài clip
+  multi_aug:             # Dùng để tạo cặp dữ liệu đa góc cho Student ở Tuần 2–3
+    yaw_list_deg: [-25.0, -12.0, 0.0, 12.0, 25.0]
+    height_jitter_m: 0.4
+    dist_jitter_m: 0.8
