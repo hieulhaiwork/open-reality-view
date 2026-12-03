@@ -1,0 +1,20 @@
+﻿# Data & model weights
+data/
+outputs/
+*.tgz
+*.tar.gz
+*.zip
+*.pkl
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.engine
+*.mp4
+
+# Python, Conda & IDE
+__pycache__/
+*.py[cod]
+.venv/
+.vscode/
+.DS_Store
