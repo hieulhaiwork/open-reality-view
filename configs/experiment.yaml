@@ -91,3 +91,65 @@ gate_b:
   # Xuat video preview theo toc do timestamp goc (~2 Hz keyframes, KHONG phai 30 FPS reconstruction)
   save_preview_video: true
   preview_video_height_m: 2.6
+
+gate_c:
+  output_dir: "outputs/gate_c"
+  smoke_keyframes: [0, 15, 21, 38]
+  primary_height_m: 2.6
+  causal_sensors: true
+  # Model metric depth ngoai troi (Virtual KITTI 2, ~24.8M params, optical-axis Z-depth in meters)
+  depth_model:
+    model_id: "depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf"
+    device: "auto"           # "auto" (uu tien CUDA) | "cuda" | "cpu"
+    use_fp16: true           # chi kich hoat khi co CUDA
+    # Kich thuoc dua vao DINOv2 ViT-S (bat buoc chia het cho 14; 518x294 giu ty le 16:9 cua 1600x900)
+    input_width: 518
+    input_height: 294
+    # Kich thuoc working map cho unprojection/alignment (K_work duoc scale chinh xac tu K goc)
+    work_width: 512
+    work_height: 288
+    # Cache chi dung cho diagnostic re-run; KHONG duoc bao cao la online reconstruction FPS
+    use_cache: false
+    save_cache: false
+    cache_dir: "outputs/gate_c/depth_cache"
+  depth_filtering:
+    min_depth_m: 0.5
+    max_depth_m: 80.0
+    # Proxy sky (chi de bao cao tach rieng, KHONG loai khoi mau so so sanh voi Gate B)
+    sky_proxy_depth_m: 70.0
+    # Phat hien depth discontinuity tren depth map nguon: max |Z - Z_nbr| / min(Z, Z_nbr)
+    discontinuity_no_splat_rel: 0.06
+    discontinuity_drop_rel: 0.15
+    # Loai tru diem roi vao than xe Ego (+ bien an toan cho capo/noc)
+    ego_self_margin_m: 0.10
+  lidar_association:
+    # Loc che khuat (source-view visibility check) cho LiDAR trong tung camera nguon
+    occ_cell_px: 8
+    occ_abs_margin_m: 1.0
+    occ_rel_margin: 0.15
+    min_depth_m: 1.0
+    max_depth_m: 80.0
+  alignment_c2b:
+    # Tach anchor fit va held-out eval bang luoi o vuong co dai bao ve (spatial guard band)
+    block_size_px: 64
+    guard_band_px: 6
+    min_eval_depth_m: 1.5
+    max_eval_depth_m: 70.0
+    ransac_iterations: 300
+    ransac_rel_thresh: 0.15
+    min_fit_anchors: 20
+    scale_min: 0.25
+    scale_max: 4.0
+    shift_abs_max_m: 5.0
+    seed: 42
+  splatting:
+    # Gioi han ban kinh splat chat che (KHONG phong dai de thoi phong coverage)
+    c1_max_radius_px: 2
+    c2_max_radius_px: 2
+    c1_physical_radius_m: 0.08
+    z_visibility_tol_m: 0.30
+    target_discontinuity_rel: 0.10
+  multicam_consistency:
+    stride_px: 2
+    max_depth_m: 60.0
+    consistent_rel_thresh: 0.10
