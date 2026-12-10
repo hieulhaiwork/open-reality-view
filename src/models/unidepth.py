@@ -9,7 +9,6 @@ import numpy as np
 from src.models.depth_anything import BatchDepthResult, _cuda_memory_snapshot, _cuda_sync_if_needed
 
 
-
 def _install_unidepth_inference_stubs() -> None:
     """Stub unused training-only imports (e.g. wandb) when running UniDepthV2 inference."""
     import importlib.util
@@ -22,7 +21,6 @@ def _install_unidepth_inference_stubs() -> None:
         w.log = lambda *args, **kwargs: None
         w.init = lambda *args, **kwargs: None
         sys.modules["wandb"] = w
-
 
 
 def _patch_unidepth_batch_camera(torch_mod: Any) -> None:
@@ -76,15 +74,12 @@ def _patch_unidepth_batch_camera(torch_mod: Any) -> None:
         batch_cls.unproject = _fixed_batch_unproject
         batch_cls._orv_unproject_patched = True
 
+
 class UniDepthV2Estimator:
     """
     Camera-intrinsics-aware UniDepthV2 ViT-Small wrapper (`lpiccinelli/unidepth-v2-vits14`).
-    Tries local `unidepth` package first, then falls back to official PyTorch Hub
-    (`lpiccinelli-eth/UniDepth`) to avoid xFormers/CUDA conflicts on Windows.
-
-    Passes known per-camera pinhole intrinsics K directly into `model.infer(rgb, camera)`.
-    Also inspects `predictions["depth"]` vs `predictions["points"][:, 2]` on first inference
-    to confirm optical-axis Z-depth convention at runtime.
+    Supports configurable `resolution_level` (0..9 or None) and hooks the internal pixel encoder
+    to record the EXACT internal model input tensor spatial size (H_in, W_in).
     """
 
     def __init__(
@@ -107,11 +102,12 @@ class UniDepthV2Estimator:
         self.requested_fp16 = bool(use_fp16)
         self.work_height = int(work_height)
         self.work_width = int(work_width)
-        self.resolution_level = resolution_level
+        self.resolution_level: int | None = int(resolution_level) if resolution_level is not None else None
 
         self._torch: Any = None
         self._model: Any = None
         self._pinhole_cls: Any = None
+        self._hook_handle: Any = None
         self._device_str: str = "uninitialized"
         self._fp16_active: bool = False
         self._loaded: bool = False
@@ -124,6 +120,26 @@ class UniDepthV2Estimator:
         self.gpu_total_vram_mb: float = 0.0
         self.model_loaded_vram_mb: float = 0.0
         self.verified_convention_check: dict[str, Any] = {}
+        self.last_internal_input_hw: tuple[int, int] | None = None
+
+    def _attach_internal_res_hook(self) -> None:
+        """Capture exact (H, W) of the 4D image tensor entering UniDepthV2's vision encoder."""
+        target = getattr(self._model, "pixel_encoder", None)
+        if target is None:
+            for mod in self._model.modules():
+                if isinstance(mod, self._torch.nn.Conv2d):
+                    target = mod
+                    break
+        if target is None:
+            return
+
+        def _pre_hook(_mod: Any, inputs: tuple[Any, ...]) -> None:
+            for inp in inputs:
+                if isinstance(inp, self._torch.Tensor) and inp.ndim == 4:
+                    self.last_internal_input_hw = (int(inp.shape[-2]), int(inp.shape[-1]))
+                    break
+
+        self._hook_handle = target.register_forward_pre_hook(_pre_hook)
 
     def _ensure_loaded(self) -> None:
         if self._loaded:
@@ -172,11 +188,12 @@ class UniDepthV2Estimator:
             except Exception:
                 self._pinhole_cls = None
 
-        if self.resolution_level is not None and hasattr(self._model, "resolution_level"):
+        if self.resolution_level is not None:
             self._model.resolution_level = int(self.resolution_level)
 
         _patch_unidepth_batch_camera(torch)
         self._model.to(self._device_str).eval()
+        self._attach_internal_res_hook()
         if use_cuda:
             torch.cuda.synchronize()
             self.model_loaded_vram_mb = float(torch.cuda.memory_allocated()) / (1024.0 * 1024.0)
@@ -186,7 +203,7 @@ class UniDepthV2Estimator:
         self._loaded = True
         print(
             f"[UniDepthV2] Loaded {self.hf_model_id} on {self._device_str} "
-            f"(fp16={self._fp16_active}, pinhole_cls={self._pinhole_cls is not None}) in {self.model_load_ms:.1f} ms"
+            f"(fp16={self._fp16_active}, res_level={self.resolution_level}) in {self.model_load_ms:.1f} ms"
         )
 
     def _build_camera_arg(self, intrinsics_dev: Any) -> Any:
@@ -199,10 +216,6 @@ class UniDepthV2Estimator:
         images_bgr: list[np.ndarray],
         intrinsics_list: list[np.ndarray],
     ) -> BatchDepthResult:
-        """
-        Run UniDepthV2 with official RGB input and known camera intrinsics K.
-        Accepts uint8 (B, 3, H, W) RGB tensors per official UniDepthV2 API.
-        """
         if len(images_bgr) != len(intrinsics_list):
             raise ValueError("images_bgr and intrinsics_list must have identical length.")
         self._ensure_loaded()
@@ -213,7 +226,7 @@ class UniDepthV2Estimator:
         _cuda_sync_if_needed(torch, is_cuda)
         t_all0 = time.perf_counter()
 
-        # 1. Preprocess (official UniDepthV2 takes RGB uint8 CHW directly and normalizes internally)
+        # 1. Preprocess (RGB uint8 CHW directly per official UniDepthV2 API)
         t_pre0 = time.perf_counter()
         rgb_chw = [np.transpose(cv2.cvtColor(img, cv2.COLOR_BGR2RGB), (2, 0, 1)) for img in images_bgr]
         rgb_cpu = torch.from_numpy(np.ascontiguousarray(np.stack(rgb_chw, axis=0)))
@@ -241,7 +254,7 @@ class UniDepthV2Estimator:
         _cuda_sync_if_needed(torch, is_cuda)
         t_fwd1 = time.perf_counter()
 
-        # 4. Postprocess (resize depth to work resolution on GPU + one-time Z-depth vs range check)
+        # 4. Postprocess
         t_post0 = time.perf_counter()
         with torch.inference_mode():
             depth_t = preds["depth"].float()
@@ -251,7 +264,7 @@ class UniDepthV2Estimator:
                 depth_t = depth_t.unsqueeze(0).unsqueeze(0)
 
             if not self.verified_convention_check and "points" in preds:
-                pts_t = preds["points"].float()  # (B, 3, H, W)
+                pts_t = preds["points"].float()
                 if pts_t.ndim == 4 and pts_t.shape[1] == 3:
                     z_from_pts = pts_t[:, 2:3, :, :]
                     r_from_pts = torch.linalg.norm(pts_t, dim=1, keepdim=True)
@@ -303,6 +316,12 @@ class UniDepthV2Estimator:
             self._torch.cuda.reset_peak_memory_stats()
 
     def unload(self) -> None:
+        if self._hook_handle is not None:
+            try:
+                self._hook_handle.remove()
+            except Exception:
+                pass
+            self._hook_handle = None
         if self._loaded:
             self._model = None
             self._loaded = False
@@ -314,6 +333,12 @@ class UniDepthV2Estimator:
         mem = _cuda_memory_snapshot(self._torch, is_cuda)
         return {
             "model_id": self.hf_model_id,
+            "resolution_level": self.resolution_level,
+            "internal_input_resolution_wh": (
+                [self.last_internal_input_hw[1], self.last_internal_input_hw[0]]
+                if self.last_internal_input_hw is not None
+                else None
+            ),
             "device": self._device_str,
             "fp16_active": self._fp16_active,
             "gpu_name": self.gpu_name,

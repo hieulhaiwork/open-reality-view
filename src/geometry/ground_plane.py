@@ -42,6 +42,8 @@ class GroundPlaneState:
     tilt_deg: float
     history_size: int
     raw_estimate: GroundPlaneEstimate
+    staleness_frames: int = 0
+    staleness_s: float = 0.0
 
 
 def estimate_local_ground_plane(
@@ -178,7 +180,7 @@ class CausalGroundPlaneTracker:
     """
     Strictly causal local road plane tracker (mode = 'causal_running_median').
     Uses ONLY reliable observations with timestamp <= current timestamp.
-    NEVER peeks at future frames or falls back to an offline full-scene median.
+    Supports bounded causal window and explicit staleness logging.
     """
 
     def __init__(self, gp_cfg: dict[str, Any]) -> None:
@@ -193,6 +195,8 @@ class CausalGroundPlaneTracker:
         self._z_history: deque[float] = deque(maxlen=self.window_size)
         self._normal_history: deque[np.ndarray] = deque(maxlen=self.window_size)
         self._last_timestamp_us: int | None = None
+        self._last_accepted_ts_us: int | None = None
+        self._frames_since_accepted: int = 0
 
     def _current_running_plane(self) -> tuple[np.ndarray, float, float, float]:
         z_med = float(np.median(np.asarray(self._z_history, dtype=np.float64)))
@@ -223,7 +227,6 @@ class CausalGroundPlaneTracker:
         if not np.isfinite(raw.z_ground_ego_m):
             reject_reasons.append("non_finite_z")
 
-        # Temporal outlier check against strictly-past reliable median
         if len(self._z_history) > 0 and np.isfinite(raw.z_ground_ego_m):
             ref_n, _, ref_z, _ = self._current_running_plane()
             dz = abs(raw.z_ground_ego_m - ref_z)
@@ -240,6 +243,8 @@ class CausalGroundPlaneTracker:
         if accepted:
             self._z_history.append(float(raw.z_ground_ego_m))
             self._normal_history.append(raw.normal.copy())
+            self._last_accepted_ts_us = int(timestamp_us)
+            self._frames_since_accepted = 0
             n_out, d_out, z_out, tilt_out = self._current_running_plane()
             return GroundPlaneState(
                 timestamp_us=int(timestamp_us),
@@ -255,8 +260,16 @@ class CausalGroundPlaneTracker:
                 tilt_deg=tilt_out,
                 history_size=len(self._z_history),
                 raw_estimate=raw,
+                staleness_frames=0,
+                staleness_s=0.0,
             )
 
+        self._frames_since_accepted += 1
+        stale_s = (
+            float(timestamp_us - self._last_accepted_ts_us) / 1e6
+            if self._last_accepted_ts_us is not None
+            else float("nan")
+        )
         reason_str = ";".join(reject_reasons)
         if len(self._z_history) > 0:
             n_out, d_out, z_out, tilt_out = self._current_running_plane()
@@ -274,6 +287,8 @@ class CausalGroundPlaneTracker:
                 tilt_deg=tilt_out,
                 history_size=len(self._z_history),
                 raw_estimate=raw,
+                staleness_frames=self._frames_since_accepted,
+                staleness_s=stale_s,
             )
 
         if self.initial_prior_z_ego_m is not None:
@@ -293,6 +308,8 @@ class CausalGroundPlaneTracker:
                 tilt_deg=0.0,
                 history_size=0,
                 raw_estimate=raw,
+                staleness_frames=self._frames_since_accepted,
+                staleness_s=0.0,
             )
 
         return GroundPlaneState(
@@ -309,6 +326,8 @@ class CausalGroundPlaneTracker:
             tilt_deg=float("nan"),
             history_size=0,
             raw_estimate=raw,
+            staleness_frames=self._frames_since_accepted,
+            staleness_s=float("nan"),
         )
 
 

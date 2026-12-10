@@ -213,3 +213,71 @@ gate_c5:
   # Chi render 1 ung vien tot nhat bang Gate C PointCloudRenderer hien co
   render_best_candidate: true
   primary_height_m: 2.6
+
+gate_d0:
+  output_dir: "outputs/gate_d0"
+  eval_scenes: ["scene-0061", "scene-0103"]
+  visual_keyframes: [0, 15, 21, 38]
+  history_windows: [0, 1, 5, 10, 20]
+  primary_height_m: 2.6
+  causal_sensors: true
+  # Bounded temporal window cho ground tracker (khac phuc staleness F2)
+  ground_causal_window_size: 15
+  # Depth cache CHI dung cho danh gia chat luong D0; KHONG bao cao la online FPS
+  use_depth_cache_for_quality_only: true
+  depth_cache_dir: "outputs/gate_d0/depth_cache_quality_only"
+  unidepth_resolution_level: null
+  # Tham so bo nho dem cuc bo (bounded voxel/surfel cache)
+  surfel_cache:
+    voxel_size_m: 0.10
+    spatial_radius_m: 35.0
+    max_points: 750000
+    max_age_frames: 20
+    max_age_s: 12.0
+    # Chi luu geometry tinh co chieu sau huu han; KHONG luu sky/distant background vao static cache
+    max_static_insert_depth_m: 30.0
+    sky_exclude_depth_m: 60.0
+    insert_stride_px: 2
+    # Tu choi surface lich su xung dot free-space tren camera hien tai (chong ghosting)
+    freespace_reject_abs_m: 0.75
+    freespace_reject_rel: 0.12
+    freespace_max_curr_depth_m: 55.0
+    # Nguong phat hien depth conflict & static temporal consistency tren goc nhin chase-cam
+    target_conflict_abs_m: 0.50
+    target_conflict_rel: 0.15
+    static_consistency_rel: 0.10
+  # Dinh nghia khoa cung cho Near-Field ROI & Eligible Previously Observed Holes
+  near_field:
+    max_ground_radius_m: 15.0
+    eligible_min_cam_depth_m: 0.5
+    eligible_max_cam_depth_m: 45.0
+  # Nguong tham do de xuat Gate D0 (pilot criteria)
+  pilot_criteria:
+    min_total_coverage_gain_pp: 10.0
+    min_eligible_near_field_recovery_pct: 50.0
+    max_target_conflict_pct: 5.0
+  splatting:
+    c1_max_radius_px: 2
+    unidepth_max_radius_px: 2
+
+gate_c5_runtime:
+  output_dir: "outputs/gate_c5_runtime"
+  calibration_scene: "scene-0061"
+  eval_scenes: ["scene-0061", "scene-0103"]
+  visual_keyframes: [0, 15, 21, 38]
+  causal_sensors: true
+  work_width: 512
+  work_height: 288
+  # Track 2.2: Cac muc resolution_level cua UniDepthV2 (None = default/cao nhat, 0 = thap nhat)
+  unidepth_resolution_levels: [null, 5, 2, 0]
+  # Track 2.3: 3 camera truoc cho FOLLOW mode
+  forward_cameras: ["CAM_FRONT", "CAM_FRONT_LEFT", "CAM_FRONT_RIGHT"]
+  # Sustained multi-frame latency benchmark (thay cho 1-warmup/3-repeat tren 1 khung)
+  sustained_benchmark:
+    warmup_frames: 2
+    timed_frames: 15
+    batch_sizes_6cam: [1, 3, 6]
+    batch_sizes_3cam: [1, 3]
+  # Kiem chung tuong duong BS=3/6 so voi BS=1 truoc khi dung so lieu batch
+  batch_equiv_warn_max_abs_m: 0.15
+  batch_equiv_warn_mean_abs_m: 0.02
