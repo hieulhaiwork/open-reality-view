@@ -195,16 +195,24 @@ The repository ignores local datasets, outputs, and model weights. Reproduction 
 
 ## Research artifacts
 
-| Artifact | Contents |
-| --- | --- |
-| `gate_b.zip` | Flat-ground and bowl baselines |
-| `gate_c.zip` | Single-frame reprojection results |
-| `gate_c5.zip` | Metric depth model comparison |
-| `gate_c5_runtime.zip` | Matched depth accuracy and latency ablations, frozen scales |
-| `gate_d0.zip` | Causal temporal fusion pilot |
-| `gate_d1a_smoke.zip` | Final available joint quality evaluation, comparison images and masks |
+All experimental artifacts are preserved in the
+[Final Research Archive](https://github.com/hieulhaiwork/open-reality-view/releases/tag/v0.1.0-final).
 
-The principal closing evidence is `d1a_summary.csv`, `d1a_frame_metrics.csv`, and `summary.json` inside `gate_d1a_smoke.zip`. These artifacts are local research outputs; their presence in this Git repository is not implied.
+| Artifact | Contents |
+| :--- | :--- |
+| [gate_b.zip](../../releases/download/v0.1.0-final/gate_b.zip) | Flat-ground and bowl baselines |
+| [gate_c.zip](../../releases/download/v0.1.0-final/gate_c.zip) | Single-frame reprojection results |
+| [gate_c5.zip](../../releases/download/v0.1.0-final/gate_c5.zip) | Metric depth model comparison |
+| [gate_c5_runtime.zip](../../releases/download/v0.1.0-final/gate_c5_runtime.zip) | Depth accuracy, latency ablations, and frozen scales |
+| [gate_d0.zip](../../releases/download/v0.1.0-final/gate_d0.zip) | Causal temporal fusion pilot |
+| [gate_d1a_smoke.zip](../../releases/download/v0.1.0-final/gate_d1a_smoke.zip) | Final available joint quality evaluation |
+
+The principal closing evidence is contained in
+`d1a_summary.csv`, `d1a_frame_metrics.csv`, and
+`summary.json` inside `gate_d1a_smoke.zip`.
+
+These artifacts are retained for research transparency
+and reproducibility. No further development is planned.
 
 ## Acknowledgments and references
 
