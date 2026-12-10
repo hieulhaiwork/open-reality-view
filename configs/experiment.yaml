@@ -283,16 +283,18 @@ gate_c5_runtime:
   batch_equiv_warn_mean_abs_m: 0.02
 
 gate_d1a:
-  output_dir: "outputs/gate_d1a"
+  smoke_output_dir: "outputs/gate_d1a_smoke"
+  full_output_dir: "outputs/gate_d1a_full"
+  # Bat buoc nap dung 6 he so scale DA V2 518x294 da benchmark o Track 2 (KHONG refit trong D1-A)
+  da2_scale_artifact_path: "outputs/gate_c5_runtime/sustained_runtime_details.json"
   calibration_scene: "scene-0061"
-  # 3 canh danh gia: scene-0061 (calib), scene-0103 (held-out #1), scene-0655 (untouched held-out #2 trong nuScenes mini)
   eval_scenes: ["scene-0061", "scene-0103", "scene-0655"]
   visual_keyframes: [0, 15, 21, 38]
   history_windows: [0, 5, 10]
   primary_height_m: 2.6
   causal_sensors: true
   ground_causal_window_size: 15
-  # Chi dung depth cache cho danh gia chat luong D1-A (KHONG bao cao la online FPS)
+  # Quality-only depth cache duoc fingerprint theo model/preprocess/res/precision, dung chung giua smoke & full
   use_depth_cache_for_quality_only: true
   depth_cache_dir: "outputs/gate_d1a/depth_cache_quality_only"
   forward_cameras: ["CAM_FRONT", "CAM_FRONT_LEFT", "CAM_FRONT_RIGHT"]
@@ -301,11 +303,11 @@ gate_d1a:
     - "da2_518_fixed_3cam"
     - "unidepth_default_6cam"
     - "unidepth_res0_3cam"
-  # Nguong kiem tra visibility trong khung qua khu: z_pt <= z_past + max(abs_m, rel * z_pt)
+  # Giu nguyen nguong tolerance (KHONG tune tren scene-0655)
   visibility_check:
     abs_tol_m: 0.50
     rel_tol: 0.10
-  # Tieu chi khoa cung truoc khi chay (KHONG noi long sau khi xem ket qua)
+  # Tieu chi khoa cung truoc khi chay (danh gia tren raw float64, KHONG lam tron truoc khi so sanh)
   locked_criteria:
     max_abs_rel: 0.20
     min_delta1: 0.75
