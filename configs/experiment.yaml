@@ -1,8 +1,6 @@
 dataset:
-  # Duong dan toi thu muc chua v1.0-mini/ va samples/
   dataroot: "data/nuscenes/raw"
   version: "v1.0-mini"
-  # Uu tien: scene_token (neu khac null) -> scene_name -> scene_index
   scene_token: null
   scene_name: "scene-0061"
   scene_index: 0
@@ -25,13 +23,17 @@ ground_plane:
   distance_threshold_m: 0.05
   max_candidate_tilt_deg: 10.0
   seed: 42
-  # Nguong danh gia do tin cay mat phang duong tung frame
+  # Nguong tin cay siet chat hon sau Gate A review
   min_inliers: 400
-  min_inlier_ratio: 0.25
-  max_rmse_m: 0.05
-  max_valid_tilt_deg: 5.0
-  # Su dung gia tri trung vi toan canh (chi lay tu cac frame tin cay) de chong nhay Z
-  use_scene_median_for_chase_cam: true
+  min_inlier_ratio: 0.5
+  max_rmse_m: 0.03
+  max_valid_tilt_deg: 3.0
+  # Loc outlier nhan qua theo thoi gian (temporal outlier rejection)
+  max_z_jump_m: 0.08
+  max_normal_jump_deg: 3.0
+  causal_window_size: null
+  # Prior tuong minh khi chua co quan sat tin cay (de null de danh dau unavailable)
+  initial_prior_z_ego_m: 0.0
 
 chase_camera:
   # Ba muc cao do so voi mat duong uoc luong (khong mac dinh z_ego = 0 la mat duong)
@@ -46,7 +48,46 @@ chase_camera:
 
 audit:
   output_dir: "outputs/gate_a"
-  # Tuy chon: duong dan toi thu muc lidar_pose/*.txt cua repo legacy de doi chieu (de null neu khong dung)
   legacy_lidar_pose_dir: null
   roundtrip_tol: 1.0e-10
   max_sensor_dt_warn_ms: 50.0
+
+lidar_overlay:
+  output_dir: "outputs/gate_a/lidar_overlay"
+  keyframes: [0, 15, 21, 38]
+  causal_sensors: true
+  min_depth_m: 1.0
+  max_depth_m: 60.0
+  point_radius_px: 2
+
+gate_b:
+  output_dir: "outputs/gate_b"
+  comparison_keyframes: [0, 15, 21, 38]
+  causal_sensors: true
+  # Kich thuoc Ego vehicle proxy box (Renault Zoe, he toa do can theo mat duong)
+  # Khong tinh pixel thuoc Ego box vao valid coverage
+  ego_bbox:
+    x_min_m: -0.90
+    x_max_m: 3.18
+    y_min_m: -0.865
+    y_max_m: 0.865
+    z_min_above_ground_m: 0.0
+    z_max_above_ground_m: 1.56
+  # Hinh hoc Bowl (B1): mat phang trong ban kinh flat_radius_m, thanh cong paraboloid ngoai flat_radius_m
+  bowl:
+    center_x_ego_m: 1.0
+    center_y_ego_m: 0.0
+    flat_radius_m: 14.0
+    max_radius_m: 45.0
+    max_height_m: 15.0
+  projection:
+    max_ground_range_m: 60.0
+    min_cam_depth_m: 0.5
+    max_cam_depth_m: 80.0
+    # Nguong grazing cos(theta) = n . v_cam (~1.72 deg o 50m voi camera cao 1.5m)
+    min_grazing_cos: 0.03
+    border_feather_px: 48.0
+    grazing_weight_power: 1.5
+  # Xuat video preview theo toc do timestamp goc (~2 Hz keyframes, KHONG phai 30 FPS reconstruction)
+  save_preview_video: true
+  preview_video_height_m: 2.6

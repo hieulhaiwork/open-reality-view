@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import cv2
 import numpy as np
 
 from src.geometry.transforms import se3_from_quat_t
@@ -27,9 +28,9 @@ class CalibratedSensorRecord:
     sensor_token: str
     channel: str
     modality: str
-    translation: np.ndarray          # (3,) in Ego frame
-    rotation_wxyz: np.ndarray        # (4,) Hamilton [w, x, y, z]
-    T_ego_from_sensor: np.ndarray    # (4, 4) SE(3)
+    translation: np.ndarray              # (3,) in Ego frame
+    rotation_wxyz: np.ndarray            # (4,) Hamilton [w, x, y, z]
+    T_ego_from_sensor: np.ndarray        # (4, 4) SE(3)
     camera_intrinsic: np.ndarray | None  # (3, 3) or None for LiDAR/Radar
 
 
@@ -37,9 +38,9 @@ class CalibratedSensorRecord:
 class EgoPoseRecord:
     token: str
     timestamp_us: int
-    translation: np.ndarray          # (3,) in Global frame
-    rotation_wxyz: np.ndarray        # (4,) Hamilton [w, x, y, z]
-    T_global_from_ego: np.ndarray    # (4, 4) SE(3)
+    translation: np.ndarray              # (3,) in Global frame
+    rotation_wxyz: np.ndarray            # (4,) Hamilton [w, x, y, z]
+    T_global_from_ego: np.ndarray        # (4, 4) SE(3)
 
 
 @dataclass(frozen=True)
@@ -68,8 +69,17 @@ class SensorSampleData:
 class KeyframeSample:
     frame_idx: int
     sample_token: str
-    timestamp_us: int
+    sample_timestamp_us: int
     sensors: dict[str, SensorSampleData]
+
+    @property
+    def timestamp_us(self) -> int:
+        """Backward-compatible alias for sample_timestamp_us."""
+        return self.sample_timestamp_us
+
+    @property
+    def lidar_timestamp_us(self) -> int:
+        return self.sensors[LIDAR_CHANNEL].timestamp_us
 
 
 @dataclass(frozen=True)
@@ -91,7 +101,7 @@ class NuScenesRawLoader:
       - sensor.json
       - calibrated_sensor.json
       - ego_pose.json
-    Does not require nuscenes-devkit or DriveStudio preprocessed directories.
+    Zero dependency on nuscenes-devkit, DriveStudio, or OmniRe.
     """
 
     REQUIRED_TABLES: tuple[str, ...] = (
@@ -106,7 +116,6 @@ class NuScenesRawLoader:
     def __init__(self, dataroot: Path | str, version: str = "v1.0-mini") -> None:
         root = Path(dataroot).expanduser().resolve()
         if (root / "scene.json").exists():
-            # User pointed directly at the v1.0-mini metadata folder
             self.meta_dir = root
             self.dataroot = root.parent
             self.version = root.name
@@ -143,7 +152,6 @@ class NuScenesRawLoader:
             self._load_json("ego_pose.json")
         )
 
-        # Build fast lookup: sample_token -> list of keyframe sample_data dicts
         self._keyframe_sd_by_sample: dict[str, list[dict[str, Any]]] = {}
         for sd in self._sample_data_raw:
             if sd.get("is_key_frame", False):
@@ -151,6 +159,7 @@ class NuScenesRawLoader:
 
         self._calib_cache: dict[str, CalibratedSensorRecord] = {}
         self._ego_cache: dict[str, EgoPoseRecord] = {}
+        self._sd_cache: dict[str, SensorSampleData] = {}
 
     def _load_json(self, filename: str) -> list[dict[str, Any]]:
         with (self.meta_dir / filename).open("r", encoding="utf-8") as f:
@@ -179,7 +188,6 @@ class NuScenesRawLoader:
         scene_name: str | None = None,
         scene_index: int = 0,
     ) -> SceneMetadata:
-        """Resolve a scene by exact token, exact name, or fallback list index."""
         scenes = self.list_scenes()
         if not scenes:
             raise ValueError(f"No scenes found in {self.meta_dir / 'scene.json'}")
@@ -248,6 +256,14 @@ class NuScenesRawLoader:
         self._ego_cache[token] = rec
         return rec
 
+    def get_sample_data_by_token(self, token: str) -> SensorSampleData:
+        if token in self._sd_cache:
+            return self._sd_cache[token]
+        sd = self._sample_data_by_token[token]
+        rec = self._build_sensor_sample_data(sd)
+        self._sd_cache[token] = rec
+        return rec
+
     def _build_sensor_sample_data(self, sd: dict[str, Any]) -> SensorSampleData:
         calib = self.get_calibrated_sensor(sd["calibrated_sensor_token"])
         ego_pose = self.get_ego_pose(sd["ego_pose_token"])
@@ -266,6 +282,86 @@ class NuScenesRawLoader:
             calibrated_sensor=calib,
             ego_pose=ego_pose,
         )
+
+    def resolve_causal_sensor_observation(
+        self,
+        anchor_sd: SensorSampleData,
+        target_timestamp_us: int,
+    ) -> tuple[SensorSampleData | None, int]:
+        """
+        Strictly causal sensor selection:
+        Return the latest available observation for anchor_sd's channel with
+        timestamp_us <= target_timestamp_us. NEVER returns a future observation.
+        Returns (resolved_sd_or_None, step_delta), where step_delta < 0 means stepped back
+        via prev_token and step_delta > 0 means advanced to a newer-but-still-causal sweep.
+        """
+        curr = anchor_sd
+        step_delta = 0
+        visited: set[str] = {curr.token}
+
+        if curr.timestamp_us > target_timestamp_us:
+            while curr.timestamp_us > target_timestamp_us:
+                if not curr.prev_token:
+                    return None, step_delta
+                if curr.prev_token in visited:
+                    raise RuntimeError(f"Cycle detected walking prev_token for {curr.channel}")
+                visited.add(curr.prev_token)
+                curr = self.get_sample_data_by_token(curr.prev_token)
+                step_delta -= 1
+            return curr, step_delta
+
+        # curr.timestamp_us <= target_timestamp_us: advance only if next sweep is still <= target
+        while curr.next_token:
+            if curr.next_token in visited:
+                break
+            next_raw = self._sample_data_by_token[curr.next_token]
+            if int(next_raw["timestamp"]) <= target_timestamp_us:
+                visited.add(curr.next_token)
+                curr = self.get_sample_data_by_token(curr.next_token)
+                step_delta += 1
+            else:
+                break
+
+        return curr, step_delta
+
+    def resolve_causal_sensors_for_keyframe(
+        self,
+        kf: KeyframeSample,
+        render_target_timestamp_us: int,
+        channels: tuple[str, ...] = CAMERA_CHANNELS,
+    ) -> tuple[dict[str, SensorSampleData | None], dict[str, dict[str, Any]]]:
+        """
+        Resolve strictly causal observations (timestamp <= render_target_timestamp_us)
+        for all requested channels at a keyframe.
+        """
+        resolved: dict[str, SensorSampleData | None] = {}
+        meta: dict[str, dict[str, Any]] = {}
+        for ch in channels:
+            anchor = kf.sensors[ch]
+            obs, step_delta = self.resolve_causal_sensor_observation(anchor, render_target_timestamp_us)
+            resolved[ch] = obs
+            if obs is None:
+                meta[ch] = {
+                    "available": False,
+                    "timestamp_us": -1,
+                    "dt_vs_target_ms": None,
+                    "step_delta": step_delta,
+                    "anchor_timestamp_us": anchor.timestamp_us,
+                }
+            else:
+                assert obs.timestamp_us <= render_target_timestamp_us, (
+                    f"Causality violation on {ch}: {obs.timestamp_us} > {render_target_timestamp_us}"
+                )
+                meta[ch] = {
+                    "available": True,
+                    "timestamp_us": obs.timestamp_us,
+                    "dt_vs_target_ms": round(
+                        float(obs.timestamp_us - render_target_timestamp_us) / 1000.0, 3
+                    ),
+                    "step_delta": step_delta,
+                    "anchor_timestamp_us": anchor.timestamp_us,
+                }
+        return resolved, meta
 
     def load_scene_keyframes(
         self,
@@ -288,7 +384,7 @@ class NuScenesRawLoader:
             sd_list = self._keyframe_sd_by_sample.get(curr_token, [])
             sensors: dict[str, SensorSampleData] = {}
             for sd in sd_list:
-                rec = self._build_sensor_sample_data(sd)
+                rec = self.get_sample_data_by_token(sd["token"])
                 if rec.channel in channel_set:
                     sensors[rec.channel] = rec
 
@@ -302,7 +398,7 @@ class NuScenesRawLoader:
                 KeyframeSample(
                     frame_idx=idx,
                     sample_token=curr_token,
-                    timestamp_us=int(sample["timestamp"]),
+                    sample_timestamp_us=int(sample["timestamp"]),
                     sensors=sensors,
                 )
             )
@@ -321,10 +417,6 @@ class NuScenesRawLoader:
         first_keyframe: KeyframeSample,
         channels: tuple[str, ...] = AUDIT_CHANNELS,
     ) -> dict[str, dict[str, float | int]]:
-        """
-        Traverse all sample_data sweeps (keyframe + non-keyframe) for each channel in the scene
-        to report native sensor frequencies and exact frame counts.
-        """
         stats: dict[str, dict[str, float | int]] = {}
         for ch in channels:
             curr_sd_token = first_keyframe.sensors[ch].token
@@ -367,10 +459,6 @@ class NuScenesRawLoader:
         return stats
 
     def load_lidar_xyz(self, lidar_sample: SensorSampleData) -> np.ndarray:
-        """
-        Load nuScenes Velodyne .pcd.bin file (float32, 5 columns: x, y, z, intensity, ring_index)
-        and return (N, 3) float64 XYZ points in LIDAR_TOP sensor frame.
-        """
         lidar_path = self.dataroot / lidar_sample.filename
         if not lidar_path.exists():
             raise FileNotFoundError(
@@ -385,3 +473,21 @@ class NuScenesRawLoader:
         pts = raw.reshape(-1, 5)[:, :3].astype(np.float64)
         finite_mask = np.all(np.isfinite(pts), axis=1)
         return pts[finite_mask]
+
+    def load_camera_image_bgr(self, cam_sample: SensorSampleData) -> np.ndarray:
+        """Load camera RGB image as uint8 BGR array (H, W, 3) using OpenCV."""
+        img_path = self.dataroot / cam_sample.filename
+        if not img_path.exists():
+            raise FileNotFoundError(
+                f"Camera image not found: {img_path}. Check dataset.dataroot in configs/experiment.yaml."
+            )
+        img = cv2.imread(str(img_path), cv2.IMREAD_COLOR)
+        if img is None:
+            raise IOError(f"OpenCV failed to decode image: {img_path}")
+        if cam_sample.height > 0 and cam_sample.width > 0:
+            if img.shape[0] != cam_sample.height or img.shape[1] != cam_sample.width:
+                raise ValueError(
+                    f"Image shape mismatch for {img_path}: got {img.shape[:2]}, "
+                    f"expected ({cam_sample.height}, {cam_sample.width})"
+                )
+        return img
