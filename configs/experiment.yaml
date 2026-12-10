@@ -1,0 +1,52 @@
+dataset:
+  # Duong dan toi thu muc chua v1.0-mini/ va samples/
+  dataroot: "data/nuscenes/raw"
+  version: "v1.0-mini"
+  # Uu tien: scene_token (neu khac null) -> scene_name -> scene_index
+  scene_token: null
+  scene_name: "scene-0061"
+  scene_index: 0
+
+ground_plane:
+  # Vung loc diem LiDAR trong he toa do Ego (FLU: +X truoc, +Y trai, +Z len)
+  roi_x_min: -10.0
+  roi_x_max: 25.0
+  roi_y_min: -8.0
+  roi_y_max: 8.0
+  roi_z_min: -1.5
+  roi_z_max: 0.6
+  # Loai tru diem roi vao than xe ego (he Ego)
+  ego_exclude_x_min: -1.2
+  ego_exclude_x_max: 3.8
+  ego_exclude_y_min: -1.1
+  ego_exclude_y_max: 1.1
+  # Tham so RANSAC uoc luong mat duong cuc bo
+  ransac_iterations: 400
+  distance_threshold_m: 0.05
+  max_candidate_tilt_deg: 10.0
+  seed: 42
+  # Nguong danh gia do tin cay mat phang duong tung frame
+  min_inliers: 400
+  min_inlier_ratio: 0.25
+  max_rmse_m: 0.05
+  max_valid_tilt_deg: 5.0
+  # Su dung gia tri trung vi toan canh (chi lay tu cac frame tin cay) de chong nhay Z
+  use_scene_median_for_chase_cam: true
+
+chase_camera:
+  # Ba muc cao do so voi mat duong uoc luong (khong mac dinh z_ego = 0 la mat duong)
+  heights_above_ground_m: [2.2, 2.6, 3.2]
+  back_dist_m: 4.0
+  lookahead_dist_m: 12.0
+  target_height_above_ground_m: 1.0
+  lateral_offset_m: 0.0
+  width: 1024
+  height: 576
+  hfov_deg: 75.0
+
+audit:
+  output_dir: "outputs/gate_a"
+  # Tuy chon: duong dan toi thu muc lidar_pose/*.txt cua repo legacy de doi chieu (de null neu khong dung)
+  legacy_lidar_pose_dir: null
+  roundtrip_tol: 1.0e-10
+  max_sensor_dt_warn_ms: 50.0
