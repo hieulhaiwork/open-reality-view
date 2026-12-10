@@ -153,3 +153,63 @@ gate_c:
     stride_px: 2
     max_depth_m: 60.0
     consistent_rel_thresh: 0.10
+
+gate_c5:
+  output_dir: "outputs/gate_c5"
+  # scene-0061 (Singapore One-North) dung de fit scale co dinh cho baseline tuy chon C5-cal;
+  # scene-0103 (Boston Seaport) la held-out scene doc lap chua tung dung de calibrate/tune.
+  calibration_scene: "scene-0061"
+  eval_scenes: ["scene-0061", "scene-0103"]
+  smoke_keyframes: [0, 15, 21, 38]
+  causal_sensors: true
+  work_width: 512
+  work_height: 288
+  # Danh sach ung vien can benchmark (co the thu gon qua co --candidates tren CLI)
+  candidates:
+    - "c5_0_da2_fixed_fp16"
+    - "c5_1_da2_official_fp32"
+    - "c5_1_da2_official_fp16"
+    - "c5_2_metric3d_vits"
+    - "c5_3_unidepth_v2_vits"
+  include_cross_scene_fixed_scale_baseline: true
+  # Metric3D V2 ViT-Small official input size (616x1064) & canonical focal (1000.0)
+  metric3d:
+    hub_repo: "yvanyin/metric3d"
+    model_name: "metric3d_vit_small"
+    input_height: 616
+    input_width: 1064
+    canonical_focal: 1000.0
+    use_fp16: true
+  # UniDepthV2 ViT-Small (known camera intrinsics K)
+  unidepth:
+    hf_model_id: "lpiccinelli/unidepth-v2-vits14"
+    hub_repo: "lpiccinelli-eth/UniDepth"
+    version: "v2"
+    backbone: "vits14"
+    use_fp16: true
+    resolution_level: null
+  # Thong so danh gia chung tren cung held-out LiDAR anchor IDs & common validity mask
+  eval:
+    min_eval_depth_m: 1.5
+    max_eval_depth_m: 70.0
+    depth_bins_m:
+      - [1.5, 5.0]
+      - [5.0, 10.0]
+      - [10.0, 20.0]
+      - [20.0, 40.0]
+      - [40.0, 70.0]
+    sky_upper_image_fraction: 0.35
+    dynamic_box_margin_m: 0.20
+  # Benchmark batch size 1 / 3 / 6 (online only, KHONG dung cache)
+  batch_benchmark:
+    batch_sizes: [1, 3, 6]
+    warmup_runs: 1
+    timed_runs: 3
+  # Nguong tham do ban dau theo thoa thuan Gate C.5
+  decision_targets:
+    max_abs_rel: 0.20
+    min_delta1: 0.75
+    target_6cam_ms: 100.0
+  # Chi render 1 ung vien tot nhat bang Gate C PointCloudRenderer hien co
+  render_best_candidate: true
+  primary_height_m: 2.6

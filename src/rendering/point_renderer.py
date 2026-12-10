@@ -184,11 +184,19 @@ class PointCloudRenderer:
                 for cam_idx, ch in enumerate(self.camera_channels):
                     per_cam_in_chase_counts[ch] = int(np.count_nonzero(cidi == cam_idx))
 
-                # 3. Exact 1-pixel nearest-depth Z-buffer (far-to-near painter's sort)
+                # 3. Deterministic nearest-depth 1-pixel Z-buffer (no repeated-index overwrites)
                 flat_idx = vi * W + ui
-                order = np.argsort(-zc_f, kind="quicksort")
-                f_ord = flat_idx[order]
-                z_ord = zc_f[order]
+                orig_idx = np.arange(flat_idx.size, dtype=np.int64)
+                # Primary key: flat_idx asc, Secondary: zc_f asc (nearest first), Tertiary: orig_idx asc
+                lex_order = np.lexsort((orig_idx, zc_f, flat_idx))
+                f_sorted = flat_idx[lex_order]
+                # Keep strictly the first (nearest) entry for each unique target pixel
+                first_mask = np.empty(f_sorted.size, dtype=bool)
+                first_mask[0] = True
+                if f_sorted.size > 1:
+                    first_mask[1:] = f_sorted[1:] != f_sorted[:-1]
+                winners = lex_order[first_mask]
+                win_flat = flat_idx[winners]
 
                 zbuf_flat = zbuf_raw.ravel()
                 rgb_flat = rgb_raw.reshape(-1, 3)
@@ -196,11 +204,11 @@ class PointCloudRenderer:
                 conf_flat = conf_raw.ravel()
                 sky_flat = sky_raw.ravel()
 
-                zbuf_flat[f_ord] = z_ord
-                rgb_flat[f_ord] = rgbi[order]
-                cam_flat[f_ord] = cidi[order]
-                conf_flat[f_ord] = confi[order]
-                sky_flat[f_ord] = skyi[order]
+                zbuf_flat[win_flat] = zc_f[winners]
+                rgb_flat[win_flat] = rgbi[winners]
+                cam_flat[win_flat] = cidi[winners]
+                conf_flat[win_flat] = confi[winners]
+                sky_flat[win_flat] = skyi[winners]
 
                 t_splat_start = time.perf_counter()
 
@@ -278,11 +286,21 @@ class PointCloudRenderer:
                                         continue
                                     ny_b = ny[better]
                                     nx_b = nx[better]
-                                    zbuf_splat[ny_b, nx_b] = zc_cand[better]
-                                    rgb_splat[ny_b, nx_b] = cr[ok][better]
-                                    cam_splat[ny_b, nx_b] = idr[ok][better]
-                                    conf_splat[ny_b, nx_b] = cfr_splat[ok][better]
-                                    sky_splat[ny_b, nx_b] = skr[ok][better]
+                                    zc_b = zc_cand[better]
+                                    pix_b = ny_b * W + nx_b
+                                    ord_b = np.lexsort((np.arange(pix_b.size, dtype=np.int64), zc_b, pix_b))
+                                    p_sorted = pix_b[ord_b]
+                                    uniq_m = np.empty(p_sorted.size, dtype=bool)
+                                    uniq_m[0] = True
+                                    if p_sorted.size > 1:
+                                        uniq_m[1:] = p_sorted[1:] != p_sorted[:-1]
+                                    win_b = ord_b[uniq_m]
+                                    ny_w, nx_w = ny_b[win_b], nx_b[win_b]
+                                    zbuf_splat[ny_w, nx_w] = zc_b[win_b]
+                                    rgb_splat[ny_w, nx_w] = cr[ok][better][win_b]
+                                    cam_splat[ny_w, nx_w] = idr[ok][better][win_b]
+                                    conf_splat[ny_w, nx_w] = cfr_splat[ok][better][win_b]
+                                    sky_splat[ny_w, nx_w] = skr[ok][better][win_b]
             else:
                 zbuf_splat = zbuf_raw.copy()
                 rgb_splat = rgb_raw.copy()
