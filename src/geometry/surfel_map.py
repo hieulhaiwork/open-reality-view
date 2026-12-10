@@ -86,6 +86,7 @@ class LocalSurfelCache:
         self.frame_idx = np.zeros(0, dtype=np.int32)
         self.source_cam_id = np.zeros(0, dtype=np.int8)
         self.physical_radius_m = np.zeros(0, dtype=np.float32)
+        self.orig_physical_radius_m = np.zeros(0, dtype=np.float32)
         self.allow_splat = np.zeros(0, dtype=bool)
         self.obs_count = np.zeros(0, dtype=np.int32)
 
@@ -101,6 +102,7 @@ class LocalSurfelCache:
         self.frame_idx = self.frame_idx[mask_or_idx]
         self.source_cam_id = self.source_cam_id[mask_or_idx]
         self.physical_radius_m = self.physical_radius_m[mask_or_idx]
+        self.orig_physical_radius_m = self.orig_physical_radius_m[mask_or_idx]
         self.allow_splat = self.allow_splat[mask_or_idx]
         self.obs_count = self.obs_count[mask_or_idx]
 
@@ -191,7 +193,8 @@ class LocalSurfelCache:
         rgb_new = bundle.rgb_bgr[keep]
         conf_new = bundle.confidence[keep]
         cid_new = bundle.source_cam_id[keep]
-        rad_new = np.maximum(bundle.physical_radius_m[keep], np.float32(0.5 * self.cfg.voxel_size_m))
+        orig_rad_new = bundle.physical_radius_m[keep].astype(np.float32)
+        rad_new = np.maximum(orig_rad_new, np.float32(0.5 * self.cfg.voxel_size_m))
         splat_new = bundle.allow_splat[keep]
 
         # Intra-frame deterministic voxel deduplication (highest confidence wins)
@@ -211,6 +214,7 @@ class LocalSurfelCache:
         conf_new = conf_new[win_new]
         cid_new = cid_new[win_new]
         rad_new = rad_new[win_new]
+        orig_rad_new = orig_rad_new[win_new]
         splat_new = splat_new[win_new]
         ts_new = np.full(keys_new.size, int(timestamp_us), dtype=np.int64)
         fidx_new = np.full(keys_new.size, int(frame_idx), dtype=np.int32)
@@ -225,6 +229,7 @@ class LocalSurfelCache:
             self.frame_idx = fidx_new
             self.source_cam_id = cid_new
             self.physical_radius_m = rad_new
+            self.orig_physical_radius_m = orig_rad_new
             self.allow_splat = splat_new
             self.obs_count = cnt_new
         else:
@@ -238,6 +243,7 @@ class LocalSurfelCache:
             all_fidx = np.concatenate([fidx_new, self.frame_idx])
             all_cid = np.concatenate([cid_new, self.source_cam_id])
             all_rad = np.concatenate([rad_new, self.physical_radius_m])
+            all_orig_rad = np.concatenate([orig_rad_new, self.orig_physical_radius_m])
             all_splat = np.concatenate([splat_new, self.allow_splat])
             all_cnt = np.concatenate([cnt_new, self.obs_count])
 
@@ -261,6 +267,7 @@ class LocalSurfelCache:
             self.frame_idx = all_fidx[winners]
             self.source_cam_id = all_cid[winners]
             self.physical_radius_m = all_rad[winners]
+            self.orig_physical_radius_m = all_orig_rad[winners]
             self.allow_splat = all_splat[winners]
             self.obs_count = group_counts.astype(np.int32)
 
@@ -352,6 +359,7 @@ class LocalSurfelCache:
         window_frames: int,
         valid_mask: np.ndarray | None = None,
         variant_name: str = "history",
+        use_voxel_radius: bool = True,
     ) -> tuple[PointCloudBundle, dict[str, float | int]]:
         """
         Export strictly historical surfels with `1 <= (current_frame_idx - frame_idx) <= window_frames`.
@@ -404,7 +412,7 @@ class LocalSurfelCache:
             rgb_bgr=self.rgb_bgr[sel],
             source_cam_id=cid_sel,
             confidence=self.confidence[sel],
-            physical_radius_m=self.physical_radius_m[sel],
+            physical_radius_m=(self.physical_radius_m[sel] if use_voxel_radius else self.orig_physical_radius_m[sel]),
             allow_splat=self.allow_splat[sel],
             is_sky_proxy=np.zeros(n_exp, dtype=bool),
             ego_self_points_excluded=0,

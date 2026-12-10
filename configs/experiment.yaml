@@ -281,3 +281,34 @@ gate_c5_runtime:
   # Kiem chung tuong duong BS=3/6 so voi BS=1 truoc khi dung so lieu batch
   batch_equiv_warn_max_abs_m: 0.15
   batch_equiv_warn_mean_abs_m: 0.02
+
+gate_d1a:
+  output_dir: "outputs/gate_d1a"
+  calibration_scene: "scene-0061"
+  # 3 canh danh gia: scene-0061 (calib), scene-0103 (held-out #1), scene-0655 (untouched held-out #2 trong nuScenes mini)
+  eval_scenes: ["scene-0061", "scene-0103", "scene-0655"]
+  visual_keyframes: [0, 15, 21, 38]
+  history_windows: [0, 5, 10]
+  primary_height_m: 2.6
+  causal_sensors: true
+  ground_causal_window_size: 15
+  # Chi dung depth cache cho danh gia chat luong D1-A (KHONG bao cao la online FPS)
+  use_depth_cache_for_quality_only: true
+  depth_cache_dir: "outputs/gate_d1a/depth_cache_quality_only"
+  forward_cameras: ["CAM_FRONT", "CAM_FRONT_LEFT", "CAM_FRONT_RIGHT"]
+  candidates:
+    - "da2_518_fixed_6cam"
+    - "da2_518_fixed_3cam"
+    - "unidepth_default_6cam"
+    - "unidepth_res0_3cam"
+  # Nguong kiem tra visibility trong khung qua khu: z_pt <= z_past + max(abs_m, rel * z_pt)
+  visibility_check:
+    abs_tol_m: 0.50
+    rel_tol: 0.10
+  # Tieu chi khoa cung truoc khi chay (KHONG noi long sau khi xem ket qua)
+  locked_criteria:
+    max_abs_rel: 0.20
+    min_delta1: 0.75
+    min_coverage_gain_pp: 10.0
+    min_vis_eligible_nf_recovery_pct: 50.0
+    max_target_conflict_pct_every_scene: 5.0
